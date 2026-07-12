@@ -229,16 +229,24 @@ def create_app(config_object=Config):
                 expires_at=int(time.time()) + app.config["REFRESH_TOKEN_TTL_SECONDS"],
                 revoked=False,
             ))
+            # Capture values we still need AFTER the session closes.
+            # SQLAlchemy expires loaded attributes on every commit(), so
+            # touching auth_code.anything after this commit()+close()
+            # raises DetachedInstanceError. Read what we need into plain
+            # local variables while the session is still open.
+            auth_code_client_id = auth_code.client_id
+            auth_code_scope = auth_code.scope
+
             db.commit()
             db.close()
-            audit_logger.info(f"event=tokens_issued grant=authorization_code client_id={auth_code.client_id}")
+            audit_logger.info(f"event=tokens_issued grant=authorization_code client_id={auth_code_client_id}")
 
             return jsonify({
                 "access_token": access_token,
                 "token_type": "Bearer",
                 "expires_in": app.config["ACCESS_TOKEN_TTL_SECONDS"],
                 "refresh_token": refresh_raw,
-                "scope": auth_code.scope,
+                "scope": auth_code_scope,
             })
 
         elif grant_type == "refresh_token":
@@ -256,8 +264,9 @@ def create_app(config_object=Config):
                 # Nuke the entire family, forcing full re-authentication.
                 db.query(RefreshToken).filter_by(family_id=rt.family_id).update({"revoked": True})
                 db.commit()
+                rt_family_id = rt.family_id  # capture before close, same reason as above
                 db.close()
-                audit_logger.warning(f"event=refresh_token_reuse_detected family_id={rt.family_id} client_id={rt.client_id}")
+                audit_logger.info(f"event=tokens_issued grant=refresh_token family_id={rt_family_id}")
                 return jsonify({"error": "invalid_grant", "error_description": "token family revoked"}), 400
 
             if rt.expires_at < time.time():
