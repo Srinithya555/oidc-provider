@@ -4,20 +4,11 @@ A from-scratch OAuth2 Authorization Code + PKCE provider with OpenID Connect
 discovery, built to demonstrate identity/auth security engineering — not just
 "use `flask-oauthlib` and call it a day."
 
-This exists because most portfolio auth projects wire up a library and stop.
-The interesting (and interview-relevant) part is the hardening decisions:
-why RS256 over HS256, why PKCE is enforced for every client, how refresh
-token rotation detects theft, why authorization codes are single-use, and
-what happens when someone tries to break each of those assumptions. All of
-that is implemented, tested, and documented — see [`THREAT_MODEL.md`](./THREAT_MODEL.md).
-
-## What this is NOT
-
 This is a learning/demo implementation of OAuth2/OIDC concepts, not a
 drop-in replacement for Auth0/Okta/Keycloak in production. It's missing
 things production IdPs have: HA key rotation, distributed session storage,
 consent screens, MFA, admin UI. The point is depth on the security
-primitives, not feature completeness — call this out honestly in interviews.
+primitives, not feature completeness.
 
 ## Architecture
 
@@ -129,7 +120,7 @@ curl -H "Authorization: Bearer <access_token>" http://localhost:5000/userinfo
 | Generic auth error messages | Username enumeration |
 | Rate limiting on `/login`, `/token` | Credential stuffing / code brute-forcing |
 
-## Known limitations (be upfront about these in interviews)
+## Known limitations
 
 - SQLite is fine for a demo; a real deployment needs Postgres with proper
   connection pooling.
@@ -141,6 +132,31 @@ curl -H "Authorization: Bearer <access_token>" http://localhost:5000/userinfo
 - The login form embeds hidden fields directly for demo simplicity; a real
   IdP would use signed/encrypted request objects (JAR) or server-side
   session state instead of round-tripping PKCE params through the browser.
+
+  ## Screenshots
+
+### Full authorization flow, end to end
+![Demo client flow](screenshots/client.png)
+Output of `python scripts/demo_client.py` — PKCE challenge generation,
+login, authorization code issuance, token exchange, a call to
+`/userinfo`, refresh token rotation, and the security check that matters
+most: reusing an already-rotated refresh token is correctly rejected
+with `invalid_grant` / `token family revoked`.
+
+### Security test suite
+![pytest passing](screenshots/test.png)
+`pytest tests/ -v` — all 11 tests passing, including PKCE enforcement,
+authorization code replay prevention, and `alg=none` JWT forgery rejection.
+
+### Server running with audit logging
+![Server logs](screenshots/server.png)
+The server's audit log output during the flow above — every token
+issuance and grant type is logged with a timestamp and client ID.
+
+### OIDC discovery endpoint
+![Discovery endpoint](screenshots/oidc-compliant-server.png)
+`http://localhost:5000/.well-known/openid-configuration` — confirms the
+server exposes a spec-compliant OIDC discovery document.
 
 ## License
 
